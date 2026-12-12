@@ -2232,6 +2232,7 @@
     }
   },
   "endpointTest": {
+    "removeEndpoint": "{{url}} uç noktasını kaldır",
     "title": "API Uç Nokta Yönetimi",
     "endpoints": "uç noktalar",
     "autoSelect": "Otomatik Seçim",
