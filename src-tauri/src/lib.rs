@@ -1496,6 +1496,14 @@ pub fn run() {
                 crate::services::provider::codex_official_models::start_background_checks(
                     state.inner().clone(),
                 );
+                // 为本机已保存的官方账号补齐卡片，保留其他设备同步来的卡片配置。
+                let sync_handle = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::commands::official_cards_sync::sync_all_official_account_cards_on_startup(
+                        &sync_handle,
+                    )
+                    .await;
+                });
 
                 // Backup and log maintenance can hold the database lock for a
                 // long time. Keep disk work off both the UI and async workers.
@@ -1713,6 +1721,7 @@ pub fn run() {
             // New MCP via config.json (SSOT)
             // Unified MCP management
             commands::get_mcp_servers,
+            commands::scan_unmanaged_mcp_servers,
             commands::get_unreadable_mcp_servers,
             commands::start_mcp_connectivity_checks,
             commands::cancel_mcp_connectivity_checks,

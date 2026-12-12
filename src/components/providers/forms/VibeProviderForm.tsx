@@ -174,13 +174,10 @@ export function VibeProviderForm({
   const presetSelector = !isEdit && (
     <ProviderPresetSelector
       selectedPresetId={presetId}
-      presetEntries={vibeProviderPresets
-        .map((preset, index) => ({ id: String(index), preset }))
-        .filter(
-          ({ preset }) =>
-            preset.category !== "official" ||
-            !existing?.providers?.[VIBE_OFFICIAL_PROVIDER_ID],
-        )}
+      presetEntries={vibeProviderPresets.map((preset, index) => ({
+        id: String(index),
+        preset,
+      }))}
       presetCategoryLabels={{
         custom: t("providerPreset.custom"),
         aggregator: t("providerForm.categoryAggregation"),

@@ -3,7 +3,10 @@ import type { Provider } from "@/types";
 import { isOAuthProviderType } from "@/config/constants";
 import { isCopilotOfficialCard } from "@/config/copilotConfig";
 import { VIBE_OFFICIAL_PROVIDER_ID } from "@/config/vibeProviderPresets";
-import { resolveManagedAccountId } from "@/lib/authBinding";
+import {
+  OFFICIAL_AUTH_TARGET_BY_APP,
+  resolveManagedAccountId,
+} from "@/lib/authBinding";
 import {
   extractCodexBaseUrl,
   extractCodexExperimentalBearerToken,
@@ -112,6 +115,19 @@ export function isOfficialAccount(
   return (
     provider.category === "official" ||
     resolveCodexOfficialIdentity(appId, provider) !== null
+  );
+}
+
+/** Account cards are shared configuration; their local credentials are managed in Auth Center. */
+export function isManagedOfficialAccountCard(
+  appId: AppId,
+  provider: Provider,
+): boolean {
+  const target = OFFICIAL_AUTH_TARGET_BY_APP[appId];
+  return Boolean(
+    target &&
+      isOfficialAccount(appId, provider) &&
+      resolveManagedAccountId(provider.meta, target)?.trim(),
   );
 }
 

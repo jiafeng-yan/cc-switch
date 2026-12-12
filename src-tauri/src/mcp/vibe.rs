@@ -327,17 +327,40 @@ pub(crate) fn sync_and_commit<T>(
 pub fn sync(id: &str, spec: Option<&Value>) -> Result<(), AppError> {
     sync_and_commit(id, spec, true, || Ok(()))
 }
-pub fn import(state: &AppState) -> Result<usize, AppError> {
-    let _guard = crate::vibe_config::config_write_guard()?;
+
+fn import_rows() -> Result<Vec<Value>, AppError> {
     let rows = native_rows(&read(
         &crate::vibe_config::config_dir().join("config.toml"),
     )?)?;
-    let existing = state.db.get_all_mcp_servers()?;
+    names(&rows)?;
+    Ok(rows)
+}
+
+pub(crate) fn discover_ids() -> Result<Vec<String>, AppError> {
+    Ok(import_rows()?
+        .iter()
+        .filter(|row| portable(row).is_ok())
+        .filter_map(|row| row["name"].as_str().map(str::to_owned))
+        .collect())
+}
+
+pub(crate) fn import(
+    state: &AppState,
+    selection: super::ImportSelection<'_>,
+) -> Result<usize, AppError> {
+    let _guard = crate::vibe_config::config_write_guard()?;
+    let rows = import_rows()?;
+    let (existing, unreadable) = state
+        .db
+        .get_mcp_server_rows()?
+        .into_readable_and_unreadable_ids();
     let mut count = 0;
     let mut skipped = 0;
-    names(&rows)?;
     for row in &rows {
-        let id = row["name"].as_str().unwrap();
+        let id = row["name"].as_str().expect("validated by names");
+        if super::outside_selection(selection, id) || unreadable.iter().any(|name| name == id) {
+            continue;
+        }
         let Ok(spec) = portable(row) else {
             skipped += 1;
             continue;
