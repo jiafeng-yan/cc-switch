@@ -5932,6 +5932,7 @@
     "officialPreset": "Официальный вход Mistral Vibe",
     "form": {
       "providerKeyHint": "Имя провайдера в конфигурации Vibe. После добавления его нельзя изменить.",
+      "restoreProviderName": "Перед сохранением верните полю provider.name исходное значение «{{name}}».",
       "officialKeyHint": "Встроенный ID провайдера mistral, изменить нельзя.",
       "officialHint": "Эта карточка использует собственный вход Vibe: адрес и ключ здесь не нужны. Войдите в Vibe.",
       "apiKeyEnvVar": "Переменная окружения для ключа",

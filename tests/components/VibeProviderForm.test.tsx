@@ -141,8 +141,22 @@ describe("VibeProviderForm", () => {
     );
     const json = screen.getByLabelText("provider.configJson");
     const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.change(json, {
+      target: {
+        value: JSON.stringify({
+          ...customSettings,
+          provider: { ...customSettings.provider, name: "other" },
+        }),
+      },
+    });
+    expect(save).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "vibe.form.restoreProviderName",
+    );
+    expect(screen.getByLabelText(/opencode\.providerKey/)).toHaveValue(
+      "openrouter",
+    );
     for (const change of [
-      { provider: { ...customSettings.provider, name: "other" } },
       { provider: { ...customSettings.provider, api_key_env_var: 1 } },
       { apiKey: {} },
     ]) {
@@ -150,11 +164,15 @@ describe("VibeProviderForm", () => {
         target: { value: JSON.stringify({ ...customSettings, ...change }) },
       });
       expect(save).toBeDisabled();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "jsonEditor.invalidJson",
+      );
     }
     fireEvent.change(json, {
       target: { value: JSON.stringify(customSettings) },
     });
     expect(save).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("saves only the default model alias for the official card", async () => {

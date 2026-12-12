@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe 公式ログイン",
     "form": {
       "providerKeyHint": "Vibe の設定におけるプロバイダー名です。追加後は変更できません。",
+      "restoreProviderName": "保存するには、provider.name を「{{name}}」に戻してください。",
       "officialKeyHint": "組み込みのプロバイダー ID mistral です。変更できません。",
       "officialHint": "このカードは Vibe 自身のログインを使います。ここではエンドポイントとキーの入力は不要です。Vibe 内でログインしてください。",
       "apiKeyEnvVar": "キーの環境変数",

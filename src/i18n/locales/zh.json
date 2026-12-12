@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe 官方登录",
     "form": {
       "providerKeyHint": "Vibe 配置里的供应商名字，添加后不能再改",
+      "restoreProviderName": "请将 provider.name 改回“{{name}}”后再保存。",
       "officialKeyHint": "内置的供应商标识 mistral，不可修改",
       "officialHint": "这张卡走 Vibe 自己的登录：这里不用填请求地址和 Key，在 Vibe 里登录即可",
       "apiKeyEnvVar": "Key 环境变量",

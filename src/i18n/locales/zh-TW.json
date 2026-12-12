@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe 官方登入",
     "form": {
       "providerKeyHint": "Vibe 設定中的供應商名稱，新增後無法再修改",
+      "restoreProviderName": "請先將 provider.name 改回「{{name}}」再儲存。",
       "officialKeyHint": "內建的供應商標識 mistral，無法修改",
       "officialHint": "這張卡使用 Vibe 自己的登入：這裡不用填請求位址和 Key，在 Vibe 裡登入即可",
       "apiKeyEnvVar": "Key 環境變數",

@@ -122,10 +122,17 @@ export function VibeProviderForm({
       existing?.providers ?? {},
       providerKey,
     );
+  const keyChanged = isEdit && !official && providerKey !== providerId;
   const keyInvalid =
-    !official &&
-    ((isEdit && providerKey !== providerId) ||
-      (providerKey !== "" && !VIBE_PROVIDER_KEY_PATTERN.test(providerKey)));
+    keyChanged ||
+    (!official &&
+      providerKey !== "" &&
+      !VIBE_PROVIDER_KEY_PATTERN.test(providerKey));
+  const jsonError = !jsonValid
+    ? t("jsonEditor.invalidJson")
+    : keyChanged
+      ? t("vibe.form.restoreProviderName", { name: providerId })
+      : null;
 
   const form = useForm<ProviderFormData>({
     defaultValues: {
@@ -208,7 +215,7 @@ export function VibeProviderForm({
       </Label>
       <ImeSafeInput
         id="vibe-provider-key"
-        value={providerKey}
+        value={keyChanged ? (providerId ?? "") : providerKey}
         onValueChange={(next) =>
           update(
             withVibeProvider(settings, {
@@ -233,11 +240,9 @@ export function VibeProviderForm({
           ? t("vibe.form.officialKeyHint")
           : keyTaken
             ? t("opencode.providerKeyDuplicate")
-            : isEdit
-              ? t("opencode.providerKeyLockedHint")
-              : keyInvalid
-                ? t("opencode.providerKeyInvalid")
-                : t("vibe.form.providerKeyHint")}
+            : keyInvalid && !keyChanged
+              ? t("opencode.providerKeyInvalid")
+              : t("vibe.form.providerKeyHint")}
       </p>
     </div>
   );
@@ -521,12 +526,12 @@ export function VibeProviderForm({
               }
             }}
           />
-          {jsonValid ? (
-            <p className="text-xs text-fg-2">{t("vibe.form.configJsonHint")}</p>
-          ) : (
+          {jsonError ? (
             <p role="alert" className="text-xs text-danger-text">
-              {t("jsonEditor.invalidJson")}
+              {jsonError}
             </p>
+          ) : (
+            <p className="text-xs text-fg-2">{t("vibe.form.configJsonHint")}</p>
           )}
         </div>
 

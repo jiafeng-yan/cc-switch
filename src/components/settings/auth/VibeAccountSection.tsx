@@ -20,7 +20,7 @@ export function VibeAccountSection({
   const setup = useMutation({ mutationFn: vibeApi.openSetup });
   const status = account.data;
   const check = () => {
-    setup.reset();
+    if (setup.isError) setup.reset();
     void account.refetch();
   };
   return (

@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe Official Sign-in",
     "form": {
       "providerKeyHint": "The provider name in Vibe's config. It can't be changed after adding.",
+      "restoreProviderName": "Change provider.name back to “{{name}}” before saving.",
       "officialKeyHint": "Built-in provider ID mistral; it can't be changed.",
       "officialHint": "This card uses Vibe's own sign-in: there's no endpoint or key to fill in here. Sign in inside Vibe.",
       "apiKeyEnvVar": "Key environment variable",

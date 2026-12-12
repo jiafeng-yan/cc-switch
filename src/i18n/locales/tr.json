@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe Resmi Oturum",
     "form": {
       "providerKeyHint": "Vibe yapılandırmasındaki sağlayıcı adı. Eklendikten sonra değiştirilemez.",
+      "restoreProviderName": "Kaydetmeden önce provider.name alanını eski değeri olan “{{name}}” olarak ayarlayın.",
       "officialKeyHint": "Yerleşik sağlayıcı kimliği mistral, değiştirilemez.",
       "officialHint": "Bu kart Vibe'ın kendi oturumunu kullanır: burada uç nokta ve anahtar gerekmez. Vibe içinde oturum açın.",
       "apiKeyEnvVar": "Anahtar ortam değişkeni",

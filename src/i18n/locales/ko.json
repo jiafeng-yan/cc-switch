@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe 공식 로그인",
     "form": {
       "providerKeyHint": "Vibe 설정의 공급자 이름입니다. 추가 후에는 변경할 수 없습니다.",
+      "restoreProviderName": "저장하려면 provider.name을 원래 값인 “{{name}}”(으)로 되돌리세요.",
       "officialKeyHint": "내장된 공급자 ID mistral이며 변경할 수 없습니다.",
       "officialHint": "이 카드는 Vibe 자체 로그인을 사용합니다. 여기서는 엔드포인트와 키를 입력할 필요가 없으며 Vibe 안에서 로그인하세요.",
       "apiKeyEnvVar": "키 환경 변수",

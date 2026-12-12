@@ -5934,6 +5934,7 @@
     "officialPreset": "Mistral Vibe - offizielle Anmeldung",
     "form": {
       "providerKeyHint": "Der Anbietername in der Vibe-Konfiguration. Nach dem Hinzufügen nicht mehr änderbar.",
+      "restoreProviderName": "Setze provider.name vor dem Speichern wieder auf „{{name}}“.",
       "officialKeyHint": "Eingebaute Anbieter-ID mistral, nicht änderbar.",
       "officialHint": "Diese Karte nutzt die Anmeldung von Vibe selbst: Hier sind weder Endpunkt noch Schlüssel nötig. Melden Sie sich in Vibe an.",
       "apiKeyEnvVar": "Umgebungsvariable für den Schlüssel",

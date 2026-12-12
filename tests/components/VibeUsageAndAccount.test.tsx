@@ -45,6 +45,33 @@ it("only checks the official credential source or opens the wizard on request", 
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("open_vibe_setup"));
 });
 
+it("keeps the login launch pending and reports its failure across a status check", async () => {
+  let failLaunch!: (error: Error) => void;
+  const launch = new Promise<void>((_, reject) => {
+    failLaunch = reject;
+  });
+  invoke.mockReturnValueOnce(launch).mockResolvedValueOnce({
+    credentialSource: null,
+    supportsBrowserSignIn: true,
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <VibeAccountSection />
+    </QueryClientProvider>,
+  );
+  const setup = screen.getByRole("button", { name: "vibe.support.setup" });
+  fireEvent.click(setup);
+  await waitFor(() => expect(setup).toBeDisabled());
+  fireEvent.click(
+    screen.getByRole("button", { name: "vibe.support.checkAuth" }),
+  );
+  await screen.findByText(/browserAvailable/);
+  expect(setup).toBeDisabled();
+  failLaunch(new Error("Launch failed"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Launch failed");
+  expect(setup).toBeEnabled();
+});
+
 it("clears an opt-in account observation and invalidates usage queries when the directory changes", async () => {
   const client = new QueryClient();
   const invalidateSpy = vi.spyOn(client, "invalidateQueries");
