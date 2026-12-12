@@ -171,7 +171,7 @@ impl SessionLedger {
         descriptor: &SessionDescriptor,
         earliest: Option<i64>,
         pricing: &mut PricingCache,
-        result: &mut SessionSyncResult,
+        result: &mut VibeChanges,
     ) -> Result<(), AppError> {
         let target = self.summary.difference(self.detail);
         let old = baselines(conn, sid)?;
@@ -222,7 +222,7 @@ impl SessionLedger {
                 bucket: None,
             };
             estimate.insert(conn, &descriptor.logical_session_id, pricing)?;
-            result.imported += 1;
+            result.stats.imported += 1;
             self.next_sequence = self.next_sequence.saturating_add(1);
         }
         Ok(())

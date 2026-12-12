@@ -90,8 +90,7 @@ export const VIBE_NATIVE_API_KEY_ENV_VAR = "MISTRAL_API_KEY";
  */
 export const vibeProviderPresets: VibeProviderPreset[] = [
   {
-    // 后端已经种好这张卡（稳定 id `mistral`）：从这里「添加」只是把它写进 vibe 的配置，
-    // 登录仍在 Vibe 里完成，所以不带地址和 Key
+    // 官方预设打开授权中心，内置卡的默认模型在编辑时设置。
     name: "Mistral Vibe",
     nameKey: "vibe.officialPreset",
     providerKey: VIBE_OFFICIAL_PROVIDER_ID,

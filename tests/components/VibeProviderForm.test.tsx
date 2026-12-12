@@ -128,6 +128,35 @@ describe("VibeProviderForm", () => {
     expect(saved.apiKey).toBe("sk-secret");
   });
 
+  it("keeps a custom card locked to its ID and rejects malformed credential fields in JSON", () => {
+    render(
+      <VibeProviderForm
+        appId="vibe"
+        providerId="openrouter"
+        initialData={{ name: "OpenRouter", settingsConfig: customSettings }}
+        submitLabel="Save"
+        onSubmit={vi.fn()}
+        onCancel={() => {}}
+      />,
+    );
+    const json = screen.getByLabelText("provider.configJson");
+    const save = screen.getByRole("button", { name: "Save" });
+    for (const change of [
+      { provider: { ...customSettings.provider, name: "other" } },
+      { provider: { ...customSettings.provider, api_key_env_var: 1 } },
+      { apiKey: {} },
+    ]) {
+      fireEvent.change(json, {
+        target: { value: JSON.stringify({ ...customSettings, ...change }) },
+      });
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(json, {
+      target: { value: JSON.stringify(customSettings) },
+    });
+    expect(save).toBeEnabled();
+  });
+
   it("saves only the default model alias for the official card", async () => {
     const submit = vi.fn();
     render(
@@ -162,10 +191,6 @@ describe("VibeProviderForm", () => {
       screen.queryByLabelText(/providerForm\.apiEndpoint/),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
-    expect(
-      screen.queryByLabelText(/providerForm\.apiEndpoint/),
-    ).not.toBeInTheDocument();
-
     fireEvent.change(screen.getByLabelText("vibe.form.defaultModel"), {
       target: { value: "mistral-large" },
     });

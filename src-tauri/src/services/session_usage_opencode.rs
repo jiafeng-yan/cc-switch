@@ -109,7 +109,14 @@ fn sync_opencode_usage_from_path_with_cursors(
     cursors: &crate::services::session_usage::SyncCursors,
 ) -> Result<SessionSyncResult, AppError> {
     if !db_path.exists() {
-        return Ok(SessionSyncResult::default());
+        return Ok(SessionSyncResult {
+            imported: 0,
+            skipped: 0,
+            files_scanned: 0,
+            suspected_duplicates: 0,
+            deferred_files: 0,
+            errors: vec![],
+        });
     }
 
     let db_path_str = db_path.to_string_lossy().to_string();
@@ -162,14 +169,22 @@ fn sync_opencode_usage_from_path_with_cursors(
     // 文件未变化则跳过
     if file_modified <= last_modified {
         return Ok(SessionSyncResult {
+            imported: 0,
+            skipped: 0,
             files_scanned: 1,
-            ..Default::default()
+            suspected_duplicates: 0,
+            deferred_files: 0,
+            errors: vec![],
         });
     }
 
     let mut result = SessionSyncResult {
+        imported: 0,
+        skipped: 0,
         files_scanned: 1,
-        ..Default::default()
+        suspected_duplicates: 0,
+        deferred_files: 0,
+        errors: vec![],
     };
     let mut has_sync_errors = false;
 

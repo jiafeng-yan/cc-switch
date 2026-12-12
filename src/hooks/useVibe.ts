@@ -28,6 +28,7 @@ export function invalidateVibeDirectoryCaches(client: QueryClient) {
       usageKeys.all,
       ["skills", "installed"],
       ["skills", "unmanaged"],
+      ["mcp", "discovery"],
       ["sessions"],
       promptKeys.location("vibe"),
       promptKeys.list("vibe"),
@@ -43,10 +44,6 @@ export function useVibeAccount() {
     retry: false,
   });
 }
-
-// ============================================================
-// Query hooks
-// ============================================================
 
 export function useVibeLiveState(enabled: boolean) {
   return useQuery<VibeLiveState>({

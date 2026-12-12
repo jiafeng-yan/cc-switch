@@ -1,5 +1,6 @@
 use super::*;
 use crate::services::session_usage::sync_all_unlocked;
+use crate::usage_events::take_test_notify_count;
 use crate::vibe_config::ConfiguredModelInfo;
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -275,8 +276,10 @@ fn vibe_upgrades_short_endpoint_attribution_without_changing_explicit_providers(
     config
         .provider_endpoints
         .insert("https://relay.example/v1/team".into(), "team".into());
+    take_test_notify_count();
     let upgraded = sync_vibe_root(&db, tmp.path(), &config)?;
-    assert!(upgraded.errors.is_empty() && upgraded.revised_usage);
+    assert!(upgraded.errors.is_empty());
+    assert_eq!(take_test_notify_count(), 1);
     assert_eq!(upgraded.imported, 0);
     let rows = db.get_request_logs(&vibe_log_filters(), 0, 5)?;
     assert_eq!(rows.total, 2);
@@ -321,12 +324,15 @@ fn vibe_backfills_missing_attribution_as_metadata_arrives_without_new_events(
         &dir.join("meta.json"),
         &json!({"config":{"model_name":"deepseek-v4-1-flash-1017"}}),
     );
+    take_test_notify_count();
     let priced = sync_vibe_root(&db, tmp.path(), &cfg)?;
-    assert!(priced.errors.is_empty() && priced.revised_usage);
+    assert!(priced.errors.is_empty());
+    assert_eq!(take_test_notify_count(), 1);
     assert_eq!(priced.imported, 0);
     let cost = total_cost_for_vibe(&db);
     assert!(cost > Decimal::ZERO);
-    assert!(!sync_vibe_root(&db, tmp.path(), &cfg)?.revised_usage);
+    assert_eq!(sync_vibe_root(&db, tmp.path(), &cfg)?.imported, 0);
+    assert_eq!(take_test_notify_count(), 0);
 
     // The projection can arrive without a change to either the journal or the summary.
     write_generation_projection(
@@ -338,7 +344,8 @@ fn vibe_backfills_missing_attribution_as_metadata_arrives_without_new_events(
         true,
     );
     let attributed = sync_vibe_root(&db, tmp.path(), &cfg)?;
-    assert!(attributed.errors.is_empty() && attributed.revised_usage);
+    assert!(attributed.errors.is_empty());
+    assert_eq!(take_test_notify_count(), 1);
     assert_eq!(attributed.imported, 0);
     let after = db.get_request_logs(&vibe_log_filters(), 0, 10)?;
     assert_eq!(after.total, 2);
@@ -353,7 +360,7 @@ fn vibe_backfills_missing_attribution_as_metadata_arrives_without_new_events(
         11_600
     );
     let unchanged = sync_vibe_root(&db, tmp.path(), &cfg)?;
-    assert!(!unchanged.revised_usage);
+    assert_eq!(take_test_notify_count(), 0);
     assert_eq!(unchanged.files_scanned, 0);
     Ok(())
 }
@@ -1178,16 +1185,12 @@ fn vibe_final_failure_is_counted_at_rest_and_completed_across_segments() -> Resu
         &dir.join("journal/02.jsonl"),
         &[core_input_ts(t + 1500, json!({"type":"interrupt"}))],
     );
+    take_test_notify_count();
     let corrected = sync_vibe_root(&db, tmp.path(), &cfg)?;
     assert_eq!(corrected.imported, 0);
-    let mut scan = SessionSyncResult::default();
-    scan.merge(corrected);
-    crate::usage_events::take_test_notify_count();
-    super::super::session_usage::notify_sync_result(&scan);
-    assert_eq!(crate::usage_events::take_test_notify_count(), 1);
-    let unchanged = sync_vibe_root(&db, tmp.path(), &cfg)?;
-    super::super::session_usage::notify_sync_result(&unchanged);
-    assert_eq!(crate::usage_events::take_test_notify_count(), 0);
+    assert_eq!(take_test_notify_count(), 1);
+    assert_eq!(sync_vibe_root(&db, tmp.path(), &cfg)?.imported, 0);
+    assert_eq!(take_test_notify_count(), 0);
     let rows = db.get_request_logs(&vibe_log_filters(), 0, 10)?;
     assert_eq!(
         (
@@ -1197,6 +1200,35 @@ fn vibe_final_failure_is_counted_at_rest_and_completed_across_segments() -> Resu
         ),
         (1, 499, 1500)
     );
+    Ok(())
+}
+
+#[test]
+fn vibe_prices_large_session_counters_without_iterating_over_token_chunks() -> Result<(), AppError>
+{
+    let db = Database::memory()?;
+    let conn = lock_conn!(db.conn);
+    let model = "vibe-large";
+    let rates = ModelPricing::from_strings("1", "2", "3", "4").unwrap();
+    let mut pricing = PricingCache::from([(model.to_string(), Some(rates))]);
+    let n = (1u64 << 46) + 17;
+    let costs = calculate_vibe_costs(&conn, model, n, 5, 7, 11, &mut pricing);
+    assert_eq!(
+        Decimal::from_str(&costs[4]).unwrap(),
+        Decimal::from(n + 5 * 2 + 7 * 3 + 11 * 4) / Decimal::from(1_000_000),
+    );
+    Ok(())
+}
+
+#[test]
+fn vibe_usage_distinguishes_a_missing_catalogue_from_an_invalid_root() -> Result<(), AppError> {
+    let db = Database::memory()?;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("unified");
+    let cfg = UsageConfigSnapshot::default();
+    assert_eq!(sync_vibe_root(&db, &root, &cfg)?.files_scanned, 0);
+    fs::write(&root, b"not a directory").unwrap();
+    assert!(sync_vibe_root(&db, &root, &cfg).is_err());
     Ok(())
 }
 

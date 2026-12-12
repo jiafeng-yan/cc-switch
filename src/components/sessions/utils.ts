@@ -52,8 +52,8 @@ export const SESSION_SOURCE_PATHS: Record<SessionAppId, string[]> = {
   workbuddy: ["~/.workbuddy/projects"],
   zcode: ["~/.zcode/cli/db/db.sqlite"],
   // 国际版和国内版的会话都列出来
-  vibe: ["~/.vibe/logs/session/unified"],
   qoder: ["~/.qoder/projects", "~/.qoder-cn/projects"],
+  vibe: ["~/.vibe/logs/session/unified"],
   agy: [
     "~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs",
     "~/.gemini/antigravity/brain/<conversation>/.system_generated/logs",

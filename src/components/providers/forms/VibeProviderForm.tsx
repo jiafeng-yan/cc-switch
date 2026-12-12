@@ -48,7 +48,19 @@ import {
 import type { ProviderFormProps } from "./ProviderForm";
 import type { VibeProviderSettings } from "@/config/vibeProviderPresets";
 
-const settingsSchema = z.record(z.string(), z.unknown());
+const settingsSchema = z
+  .object({
+    apiKey: z.string().optional(),
+    provider: z
+      .object({
+        name: z.string(),
+        api_key_env_var: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
+    models: z.array(z.record(z.string(), z.unknown())).optional(),
+  })
+  .passthrough();
 
 /**
  * Mistral Vibe 的供应商表单。
@@ -111,10 +123,9 @@ export function VibeProviderForm({
       providerKey,
     );
   const keyInvalid =
-    !isEdit &&
     !official &&
-    providerKey !== "" &&
-    !VIBE_PROVIDER_KEY_PATTERN.test(providerKey);
+    ((isEdit && providerKey !== providerId) ||
+      (providerKey !== "" && !VIBE_PROVIDER_KEY_PATTERN.test(providerKey)));
 
   const form = useForm<ProviderFormData>({
     defaultValues: {
@@ -132,7 +143,7 @@ export function VibeProviderForm({
       name.trim() &&
       isVibeSettingsReady(settings, { official }) &&
       !keyTaken &&
-      (isEdit || official || (providerKey && !keyInvalid)),
+      !keyInvalid,
   );
 
   useEffect(() => {
@@ -222,10 +233,10 @@ export function VibeProviderForm({
           ? t("vibe.form.officialKeyHint")
           : keyTaken
             ? t("opencode.providerKeyDuplicate")
-            : keyInvalid
-              ? t("opencode.providerKeyInvalid")
-              : isEdit
-                ? t("opencode.providerKeyLockedHint")
+            : isEdit
+              ? t("opencode.providerKeyLockedHint")
+              : keyInvalid
+                ? t("opencode.providerKeyInvalid")
                 : t("vibe.form.providerKeyHint")}
       </p>
     </div>
@@ -510,7 +521,13 @@ export function VibeProviderForm({
               }
             }}
           />
-          <p className="text-xs text-fg-2">{t("vibe.form.configJsonHint")}</p>
+          {jsonValid ? (
+            <p className="text-xs text-fg-2">{t("vibe.form.configJsonHint")}</p>
+          ) : (
+            <p role="alert" className="text-xs text-danger-text">
+              {t("jsonEditor.invalidJson")}
+            </p>
+          )}
         </div>
 
         {showButtons && (

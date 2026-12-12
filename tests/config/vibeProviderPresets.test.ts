@@ -1,5 +1,5 @@
-import { copyVibeSettings } from "@/components/providers/forms/helpers/vibeFormUtils";
 import { describe, expect, it } from "vitest";
+import en from "@/i18n/locales/en.json";
 import {
   VIBE_OFFICIAL_DEFAULT_MODEL,
   VIBE_OFFICIAL_PROVIDER_ID,
@@ -8,6 +8,7 @@ import {
 } from "@/config/vibeProviderPresets";
 import {
   buildVibeSettingsConfig,
+  copyVibeSettings,
   isReservedVibeKeyEnvVar,
   isVibeSettingsReady,
   normalizeVibeProviderKey,
@@ -19,6 +20,10 @@ const official = vibeProviderPresets.find(
 );
 
 describe("Vibe provider presets", () => {
+  it("resolves the Vibe app name used in provider section hints", () => {
+    expect(en.apps.vibe).toBe("Mistral Vibe");
+  });
+
   it("ships the built-in official card with only a default model alias", () => {
     expect(official).toBeDefined();
     expect(official?.providerKey).toBe(VIBE_OFFICIAL_PROVIDER_ID);

@@ -5,7 +5,6 @@
 //! older pre-compaction prefix into `proxy_request_logs` using a durable ledger in `session_log_sync`.
 
 use crate::{
-    config::{read_optional_bytes, retry_windows_file_lock},
     database::{lock_conn, Database},
     error::AppError,
     proxy::usage::{
@@ -20,7 +19,10 @@ use crate::{
         sql_helpers::INPUT_TOKEN_SEMANTICS_FRESH,
         usage_stats::find_model_pricing,
     },
-    vibe_config::{normalize_api_base, UsageConfigSnapshot},
+    vibe_config::{
+        normalize_api_base, read_bytes, retry_windows_file_lock, UsageConfigSnapshot,
+        OFFICIAL_PROVIDER_ID as VIBE_OFFICIAL_PROVIDER_ID,
+    },
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -40,7 +42,6 @@ pub(crate) const VIBE_DATA_SOURCE: &str = "vibe_session";
 pub(crate) const VIBE_APP_TYPE: &str = "vibe";
 pub(crate) const VIBE_PROVIDER_PLACEHOLDER: &str = "_vibe_session";
 const UNKNOWN_MODEL: &str = "unknown";
-const VIBE_OFFICIAL_PROVIDER_ID: &str = "mistral";
 
 const JOURNAL_CURSOR_PREFIX: &str = "vibe:journal:v2:";
 const SESSION_CURSOR_PREFIX: &str = "vibe:session:v2:";
@@ -130,9 +131,6 @@ pub(crate) fn sync_vibe_usage(
     cursors: &SyncCursors,
 ) -> Result<SessionSyncResult, AppError> {
     let root = crate::session_manager::providers::vibe::root().map_err(AppError::Config)?;
-    if !root.is_dir() {
-        return Ok(SessionSyncResult::default());
-    }
     let config = crate::vibe_config::usage_config_snapshot()?;
     sync_vibe_root_with_cursors(db, &root, &config, cursors)
 }
@@ -147,21 +145,29 @@ pub(crate) fn sync_vibe_root(
     sync_vibe_root_with_cursors(db, root, config, &cursors)
 }
 
-pub(crate) fn sync_vibe_root_with_cursors(
+#[derive(Default)]
+struct VibeChanges {
+    stats: SessionSyncResult,
+    revised_usage: bool,
+}
+
+fn sync_vibe_root_with_cursors(
     db: &Database,
     root: &Path,
     config: &UsageConfigSnapshot,
     cursors: &SyncCursors,
 ) -> Result<SessionSyncResult, AppError> {
-    if !root.is_dir() {
-        return Ok(SessionSyncResult::default());
-    }
-    let Ok(entries) = fs::read_dir(root) else {
-        return Ok(SessionSyncResult::default());
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(SessionSyncResult::default());
+        }
+        Err(error) => return Err(AppError::io(root, error)),
     };
 
     let mut session_dirs = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry.map_err(|error| AppError::io(root, error))?;
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
@@ -182,6 +188,7 @@ pub(crate) fn sync_vibe_root_with_cursors(
     session_dirs.sort_by(|a, b| a.0.cmp(&b.0));
 
     let mut result = SessionSyncResult::default();
+    let mut revised_usage = false;
     let mut parent_cache: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
 
     for (dir_session_id, session_dir) in session_dirs {
@@ -194,13 +201,21 @@ pub(crate) fn sync_vibe_root_with_cursors(
             cursors,
             &mut parent_cache,
         ) {
-            Ok(part) => result.merge(part),
+            Ok(part) => {
+                result.merge(part.stats);
+                revised_usage |= part.revised_usage;
+            }
             Err(error) => result
                 .errors
                 .push(format!("Vibe session {dir_session_id}: {error}")),
         }
     }
 
+    // The shared sync pass already notifies on inserts. A late correction
+    // refreshes the same dashboard without inflating the imported count.
+    if revised_usage && result.imported == 0 {
+        crate::usage_events::notify_log_recorded();
+    }
     Ok(result)
 }
 
@@ -274,7 +289,7 @@ fn sync_session_dir(
     config: &UsageConfigSnapshot,
     cursors: &SyncCursors,
     parent_cache: &mut HashMap<String, (Option<String>, Option<String>)>,
-) -> Result<SessionSyncResult, AppError> {
+) -> Result<VibeChanges, AppError> {
     let journal_metas = collect_journal_metas(session_dir, dir_session_id)?;
     let summary_path = session_dir.join("listing-summary.json");
     let summary_stat = match fs::metadata(&summary_path) {
@@ -304,7 +319,7 @@ fn sync_session_dir(
             .all(|m| is_journal_unchanged(m, cursors.get(&m.cursor_key)));
     let missing = previous.as_ref().and_then(|l| l.missing_attribution);
     if unchanged && missing == Some(MissingAttribution::default()) {
-        return Ok(SessionSyncResult::default());
+        return Ok(VibeChanges::default());
     }
 
     let mut descriptor = load_session_descriptor(
@@ -316,7 +331,7 @@ fn sync_session_dir(
         &mut HashSet::new(),
     )?;
     if unchanged && missing.is_some_and(|m| !m.can_resolve(&descriptor)) {
-        return Ok(SessionSyncResult::default());
+        return Ok(VibeChanges::default());
     }
     // Cursors written before endpoint matching was corrected may contain the
     // parent relay. Replay retained events once to preserve explicit providers.
@@ -345,10 +360,8 @@ fn sync_session_dir(
         complete,
         ..
     } = batch;
-    let mut result = SessionSyncResult {
-        files_scanned: updates.len() as u32,
-        ..Default::default()
-    };
+    let mut result = VibeChanges::default();
+    result.stats.files_scanned = updates.len() as u32;
     let earliest = requests.iter().filter_map(|r| r.created_ms).min();
     let mut conn = lock_conn!(db.conn);
     let tx = conn.transaction()?;
@@ -397,8 +410,8 @@ fn sync_session_dir(
     let (modified, size) = summary_stat.unwrap_or((0, -1));
     let json = serde_json::to_string(&ledger).map_err(|e| AppError::Config(e.to_string()))?;
     update_vibe_cursor(&tx, &session_key, modified, size, None, &json)?;
-    if result.files_scanned == 0 && summary_stat.is_some() {
-        result.files_scanned = 1;
+    if result.stats.files_scanned == 0 && summary_stat.is_some() {
+        result.stats.files_scanned = 1;
     }
     tx.commit()?;
     Ok(result)
@@ -565,7 +578,7 @@ fn backfill_missing_attribution(
     sid: &str,
     descriptor: &SessionDescriptor,
     pricing: &mut PricingCache,
-    result: &mut SessionSyncResult,
+    result: &mut VibeChanges,
 ) -> Result<MissingAttribution, AppError> {
     let mut stmt = conn.prepare_cached(
         "SELECT request_id, model, provider_id FROM proxy_request_logs
@@ -645,7 +658,7 @@ fn import_event(
     descriptor: &SessionDescriptor,
     ledger: &mut SessionLedger,
     pricing: &mut PricingCache,
-    result: &mut SessionSyncResult,
+    result: &mut VibeChanges,
 ) -> Result<(), AppError> {
     use rusqlite::OptionalExtension;
     let model = req
@@ -668,10 +681,10 @@ fn import_event(
             rusqlite::params![VIBE_DATA_SOURCE, req.request_id], |r| r.get(0),
         )?;
         if !recorded {
-            if result.errors.is_empty() {
-                result.errors.push(format!("Vibe session {} has a pre-upgrade daily total without an itemized estimate. Older recovered events cannot be separated from that total.",descriptor.logical_session_id));
+            if result.stats.errors.is_empty() {
+                result.stats.errors.push(format!("Vibe session {} has a pre-upgrade daily total without an itemized estimate. Older recovered events cannot be separated from that total.", descriptor.logical_session_id));
             }
-            result.skipped += 1;
+            result.stats.skipped += 1;
             return Ok(());
         }
     }
@@ -712,7 +725,7 @@ fn import_event(
             }
             result.revised_usage |= attribution_changed;
         }
-        result.skipped += 1;
+        result.stats.skipped += 1;
         return Ok(());
     }
     if insert_log(
@@ -725,9 +738,9 @@ fn import_event(
         pricing,
     )? {
         ledger.record(req);
-        result.imported += 1;
+        result.stats.imported += 1;
     } else {
-        result.skipped += 1;
+        result.stats.skipped += 1;
     }
     Ok(())
 }
@@ -843,37 +856,29 @@ fn calculate_vibe_costs(
         return std::array::from_fn(|_| "0".to_string());
     };
 
-    let mut rem_in = fresh_input;
-    let mut rem_out = output;
-    let mut rem_cr = cache_read;
-    let mut rem_cw = cache_write;
     let mut totals = [Decimal::ZERO; 5];
-
-    while rem_in > 0 || rem_out > 0 || rem_cr > 0 || rem_cw > 0 {
-        let chunk_in = rem_in.min(u32::MAX as u64) as u32;
-        let chunk_out = rem_out.min(u32::MAX as u64) as u32;
-        let chunk_cr = rem_cr.min(u32::MAX as u64) as u32;
-        let chunk_cw = rem_cw.min(u32::MAX as u64) as u32;
-        rem_in -= u64::from(chunk_in);
-        rem_out -= u64::from(chunk_out);
-        rem_cr -= u64::from(chunk_cr);
-        rem_cw -= u64::from(chunk_cw);
-
+    // Vibe session counters are 64-bit, but the shared per-request calculator
+    // accepts u32. Linear rates let us price the two halves in at most two calls.
+    let counts = [fresh_input, output, cache_read, cache_write].map(|n| u64_to_sql_i64(n) as u64);
+    for shift in [0, 32] {
+        let parts = counts.map(|n| (n >> shift) as u32);
+        if parts == [0; 4] {
+            continue;
+        }
         let usage = TokenUsage {
-            input_tokens: chunk_in,
-            output_tokens: chunk_out,
-            cache_read_tokens: chunk_cr,
-            cache_creation_tokens: chunk_cw,
-            cache_creation_1h_tokens: 0,
-            model: Some(model_id.to_string()),
-            message_id: None,
+            input_tokens: parts[0],
+            output_tokens: parts[1],
+            cache_read_tokens: parts[2],
+            cache_creation_tokens: parts[3],
+            ..Default::default()
         };
+        let weight = Decimal::from(1_u64 << shift);
         let part = CostCalculator::calculate_for_app(VIBE_APP_TYPE, &usage, pricing, Decimal::ONE);
-        totals[0] += part.input_cost;
-        totals[1] += part.output_cost;
-        totals[2] += part.cache_read_cost;
-        totals[3] += part.cache_creation_cost;
-        totals[4] += part.total_cost;
+        totals[0] += part.input_cost * weight;
+        totals[1] += part.output_cost * weight;
+        totals[2] += part.cache_read_cost * weight;
+        totals[3] += part.cache_creation_cost * weight;
+        totals[4] += part.total_cost * weight;
     }
 
     totals.map(|value| value.to_string())
@@ -983,7 +988,7 @@ fn read_json_under_limit<T: serde::de::DeserializeOwned>(path: &Path) -> Option<
             return None;
         }
     }
-    let bytes = read_optional_bytes(path).ok().flatten()?;
+    let bytes = read_bytes(path).ok().flatten()?;
     serde_json::from_slice::<T>(&bytes).ok()
 }
 

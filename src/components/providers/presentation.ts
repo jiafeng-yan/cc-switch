@@ -1367,18 +1367,11 @@ export function buildAdditiveSections(input: AdditiveInput): ProviderSection[] {
       continue;
     }
     if (app === "vibe") {
-      // Vibe：官方卡（后端给的 `mistral`）是 Vibe 自带的，永远在配置里，所以没有添加 / 移除；
-      // 自定义卡的身份就是配置里的 `provider.name`，「添加」把它写进 Vibe 的配置
-      // （`add_provider_to_live_config`），「移除」只拿掉这一段。默认那家现读
-      // `get_vibe_live_state`，「设为默认」走 `switch_provider`。
-      const isVibeOfficial =
-        p.category === "official" || p.id === VIBE_OFFICIAL_PROVIDER_ID;
-      const live = input.isInConfig(p);
-      // 配置里没有默认模型时，Vibe 用的是自己内置的默认：那还是官方卡
+      // 官方卡由 Vibe 内置。写入自定义供应商与选择默认模型是两个独立操作。
+      const isVibeOfficial = isOfficialAccount(app, p);
+      const live = isVibeOfficial || input.isInConfig(p);
       const current =
-        p.id ===
-        (input.vibeDefault?.providerId ??
-          (isVibeOfficial ? VIBE_OFFICIAL_PROVIDER_ID : null));
+        p.id === (input.vibeDefault?.providerId ?? VIBE_OFFICIAL_PROVIDER_ID);
       const selectedModel =
         input.vibeDefault?.model ||
         (isVibeOfficial ? VIBE_OFFICIAL_DEFAULT_MODEL : undefined);

@@ -38,7 +38,13 @@ pub(crate) fn write_and_commit<T>(
     write: impl FnOnce() -> Result<(), AppError>,
     commit: impl FnOnce() -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    use crate::config::read_optional_bytes as snapshot;
+    fn snapshot(path: &Path) -> Result<Option<Vec<u8>>, AppError> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(AppError::io(path, error)),
+        }
+    }
     let target = crate::config::resolve_symlink_target(path);
     let previous = snapshot(path)?;
     let mut written = None;
@@ -55,29 +61,27 @@ pub(crate) fn write_and_commit<T>(
         Ok(commit())
     }));
     let rollback = || {
-        crate::config::retry_windows_file_lock(|| {
-            // Once write returned, do not overwrite a later external edit made
-            // during commit. A panicking write has no returned revision to compare.
-            if let Some(expected) = &written {
-                if snapshot(path)? != *expected {
-                    return Err(AppError::Conflict(format!(
-                        "Config changed after CC Switch wrote it; refusing to roll back {}",
-                        path.display()
-                    )));
+        // Once write returned, do not overwrite a later external edit made
+        // during commit. A panicking write has no returned revision to compare.
+        if let Some(expected) = &written {
+            if snapshot(path)? != *expected {
+                return Err(AppError::Conflict(format!(
+                    "Config changed after CC Switch wrote it; refusing to roll back {}",
+                    path.display()
+                )));
+            }
+        }
+        match previous.as_deref() {
+            // 沿用文件现有权限：私有写入已是 0600，定价文件这类仍是 0644。
+            Some(bytes) if target.exists() => crate::config::atomic_write(path, bytes),
+            Some(bytes) => atomic_write_private(path, bytes),
+            None => match fs::remove_file(&target) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(AppError::io(&target, error))
                 }
-            }
-            match previous.as_deref() {
-                // 沿用文件现有权限：私有写入已是 0600，定价文件这类仍是 0644。
-                Some(bytes) if target.exists() => crate::config::atomic_write(path, bytes),
-                Some(bytes) => atomic_write_private(path, bytes),
-                None => match fs::remove_file(&target) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        Err(AppError::io(&target, error))
-                    }
-                    _ => Ok(()),
-                },
-            }
-        })
+                _ => Ok(()),
+            },
+        }
     };
     // The inner result separates write validation errors from commit errors.
     let result = crate::sync_utils::resume_after_rollback(outcome, rollback)?;

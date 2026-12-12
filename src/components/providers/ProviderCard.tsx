@@ -150,7 +150,8 @@ function HealthChip({
 
 /** 判断是否为官方供应商（无自定义 base URL / API key，直连官方 API） */
 function isOfficialProvider(provider: Provider, appId: AppId): boolean {
-  if (appId === "kimi") return isOfficialAccount(appId, provider);
+  if (appId === "kimi" || appId === "vibe")
+    return isOfficialAccount(appId, provider);
   if (provider.category === "official") {
     return true;
   }
@@ -765,10 +766,11 @@ export function ProviderCard({
               // 不存在的 id 且编辑时改不了；官方登录卡另建即可，所以 CodeBuddy 不提供复制
               onDuplicate &&
               !isManagedOfficialAccountCard(appId, provider) &&
-              !((appId === "kimi" || appId === "qoder") && isOfficial) &&
-              appId !== "codebuddy" &&
-              // Vibe 的官方卡用 Vibe 自己的登录，复制出来还是同一张卡
-              !(appId === "vibe" && isOfficial)
+              !(
+                (appId === "kimi" || appId === "qoder" || appId === "vibe") &&
+                isOfficial
+              ) &&
+              appId !== "codebuddy"
                 ? () => onDuplicate(provider)
                 : undefined
             }

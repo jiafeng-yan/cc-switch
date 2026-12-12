@@ -34,17 +34,14 @@
 //! - `.env`、`config.toml` 和数据库回调要么全成、要么全退：[`apply`] 记下写前内容，
 //!   回调失败就恢复。
 
-use crate::config::{
-    atomic_write, atomic_write_private, get_home_dir, read_optional_bytes as read_bytes,
-    read_optional_bytes_once, retry_windows_file_lock,
-};
+use crate::config::{atomic_write, atomic_write_private, get_home_dir, resolve_symlink_target};
 use crate::error::AppError;
 use crate::live::patch::dotenv::DotenvPatch;
 use crate::live::patch::LivePatch;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value as TomlValue};
 
 /// 官方卡：Vibe 内置的 Mistral 供应商。
@@ -94,6 +91,36 @@ fn env_path() -> PathBuf {
     config_dir().join(".env")
 }
 
+/// Vibe Desktop can briefly lock the file. Never retry a database callback.
+pub(crate) fn retry_windows_file_lock<T>(
+    mut op: impl FnMut() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    #[cfg(windows)]
+    for delay in [10, 20, 40, 80] {
+        match op() {
+            Err(AppError::Io { source, .. } | AppError::IoContext { source, .. })
+                if matches!(source.raw_os_error(), Some(32 | 33)) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+            result => return result,
+        }
+    }
+    op()
+}
+
+pub(crate) fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, AppError> {
+    retry_windows_file_lock(|| read_optional_bytes_once(path))
+}
+
+fn read_optional_bytes_once(path: &Path) -> Result<Option<Vec<u8>>, AppError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(AppError::io(path, error)),
+    }
+}
+
 /// 一次写盘要写的文件，带上写前内容：回滚靠它。
 struct Write {
     path: PathBuf,
@@ -105,7 +132,7 @@ struct Write {
 impl Write {
     fn write(&self) -> Result<(), AppError> {
         retry_windows_file_lock(|| {
-            if read_bytes(&self.path)? != self.before {
+            if read_optional_bytes_once(&self.path)? != self.before {
                 return Err(AppError::Config(format!(
                     "{} changed during the Vibe update. Retry the operation.",
                     self.path.display()
@@ -138,7 +165,7 @@ impl Write {
             match &self.before {
                 Some(bytes) if self.private => atomic_write_private(&self.path, bytes),
                 Some(bytes) => atomic_write(&self.path, bytes),
-                None => match fs::remove_file(&self.path) {
+                None => match fs::remove_file(resolve_symlink_target(&self.path)) {
                     Ok(()) => Ok(()),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
                     Err(error) => Err(AppError::io(&self.path, error)),
@@ -278,26 +305,55 @@ pub(crate) fn apply(
         });
     }
 
-    let mut done: Vec<&Write> = Vec::new();
-    for write in &writes {
-        if let Err(error) = write.write() {
-            for written in done.iter().rev() {
-                written.restore();
-            }
-            return Err(error);
-        }
-        done.push(write);
-    }
+    commit_writes(&writes, commit)
+}
 
-    match commit() {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            for write in writes.iter().rev() {
-                write.restore();
-            }
-            Err(error)
-        }
+/// MCP and providers share the same lock, revision check and rollback semantics.
+pub(crate) fn edit_config<T>(
+    path: &Path,
+    edit: impl FnOnce(&str) -> Result<String, AppError>,
+    commit: impl FnOnce() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let _guard = config_write_guard()?;
+    let before = read_bytes(path)?;
+    let old = std::str::from_utf8(before.as_deref().unwrap_or_default())
+        .map_err(|_| AppError::Config("Vibe config.toml must be UTF-8".into()))?;
+    let new = edit(old)?;
+    if new == old {
+        return commit();
     }
+    let write = Write {
+        path: path.into(),
+        before,
+        after: new.into_bytes(),
+        private: true,
+    };
+    commit_writes(&[write], commit)
+}
+
+fn commit_writes<T>(
+    writes: &[Write],
+    commit: impl FnOnce() -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let mut written = 0;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for write in writes {
+            write.write()?;
+            written += 1;
+        }
+        commit()
+    }));
+    let rollback = || {
+        for write in writes[..written].iter().rev() {
+            write.restore();
+        }
+        Ok(())
+    };
+    let result = crate::sync_utils::resume_after_rollback(outcome, rollback);
+    if result.is_err() {
+        rollback()?;
+    }
+    result
 }
 
 /// 这张卡实际要用的模型别名：Vibe 启动和切默认都用它。

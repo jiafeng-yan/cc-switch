@@ -1,6 +1,7 @@
 use crate::app_config::{McpApps, McpServer};
 use crate::error::AppError;
 use crate::store::AppState;
+use crate::vibe_config;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -10,7 +11,7 @@ fn invalid(message: &str) -> AppError {
     AppError::InvalidInput(format!("Vibe MCP: {message}"))
 }
 fn read(path: &Path) -> Result<String, AppError> {
-    String::from_utf8(crate::config::read_optional_bytes(path)?.unwrap_or_default())
+    String::from_utf8(vibe_config::read_bytes(path)?.unwrap_or_default())
         .map_err(|_| invalid("config.toml must be UTF-8"))
 }
 
@@ -219,9 +220,13 @@ fn fill(row: &mut dyn TableLike, id: &str, spec: &Value) -> Result<(), AppError>
     }
     Ok(())
 }
-fn sync_file(path: &Path, id: &str, spec: Option<&Value>) -> Result<(), AppError> {
-    let old = read(path)?;
-    let rows = native_rows(&old)?;
+fn edit_server(
+    old: &str,
+    id: &str,
+    spec: Option<&Value>,
+    previously_managed: bool,
+) -> Result<String, AppError> {
+    let rows = native_rows(old)?;
     let mut indices = rows
         .iter()
         .enumerate()
@@ -231,8 +236,8 @@ fn sync_file(path: &Path, id: &str, spec: Option<&Value>) -> Result<(), AppError
     if indices.next().is_some() {
         return Err(invalid("duplicate server name"));
     }
-    if spec.is_none() && index.is_none() {
-        return Ok(());
+    if spec.is_none() && (!previously_managed || index.is_none()) {
+        return Ok(old.into());
     }
     if let Some(other) = names(&rows)?.get(&normalized_name(id)?) {
         if *other != id {
@@ -241,8 +246,16 @@ fn sync_file(path: &Path, id: &str, spec: Option<&Value>) -> Result<(), AppError
             ));
         }
     }
-    if let (Some(i), Some(_)) = (index, spec) {
-        portable(&rows[i])?;
+    if let Some(i) = index {
+        if let Some(target) = spec {
+            let native = portable(&rows[i])?;
+            if !previously_managed && comparable(&native) != comparable(target) {
+                return Err(invalid("a different native server already uses this name; import it or choose another name"));
+            }
+        } else if portable(&rows[i]).is_err() {
+            // The user may have disabled it or switched it to native auth since import.
+            return Ok(old.into());
+        }
     }
     let mut doc = old
         .parse::<DocumentMut>()
@@ -288,55 +301,33 @@ fn sync_file(path: &Path, id: &str, spec: Option<&Value>) -> Result<(), AppError
     } else {
         return Err(invalid("invalid mcp_servers array"));
     }
-    let new = doc.to_string();
-    if old != new {
-        crate::config::retry_windows_file_lock(|| {
-            if read(path)? != old {
-                return Err(AppError::Conflict(
-                    "Vibe config.toml changed during MCP sync".into(),
-                ));
-            }
-            crate::config::atomic_write_private(path, new.as_bytes())
-        })?;
-    }
-    Ok(())
+    Ok(doc.to_string())
 }
+
 pub(crate) fn sync_and_commit<T>(
     id: &str,
     spec: Option<&Value>,
     previously_managed: bool,
     commit: impl FnOnce() -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    let _guard = crate::vibe_config::config_write_guard()?;
-    let path = crate::vibe_config::config_dir().join("config.toml");
-    if !previously_managed {
-        let Some(target) = spec else {
-            return commit();
-        };
-        for row in native_rows(&read(&path)?)?
-            .into_iter()
-            .filter(|v| v["name"].as_str() == Some(id))
-        {
-            if comparable(&portable(&row)?) != comparable(target) {
-                return Err(invalid("a different native server already uses this name; import it or choose another name"));
-            }
-        }
-    }
-    crate::mcode_config::write_and_commit(&path, || sync_file(&path, id, spec), commit)
+    vibe_config::edit_config(
+        &vibe_config::config_dir().join("config.toml"),
+        |old| edit_server(old, id, spec, previously_managed),
+        commit,
+    )
 }
 pub fn sync(id: &str, spec: Option<&Value>) -> Result<(), AppError> {
     sync_and_commit(id, spec, true, || Ok(()))
 }
 
 fn import_rows() -> Result<Vec<Value>, AppError> {
-    let rows = native_rows(&read(
-        &crate::vibe_config::config_dir().join("config.toml"),
-    )?)?;
+    let rows = native_rows(&read(&vibe_config::config_dir().join("config.toml"))?)?;
     names(&rows)?;
     Ok(rows)
 }
 
 pub(crate) fn discover_ids() -> Result<Vec<String>, AppError> {
+    let _guard = vibe_config::config_write_guard()?;
     Ok(import_rows()?
         .iter()
         .filter(|row| portable(row).is_ok())
@@ -348,7 +339,7 @@ pub(crate) fn import(
     state: &AppState,
     selection: super::ImportSelection<'_>,
 ) -> Result<usize, AppError> {
-    let _guard = crate::vibe_config::config_write_guard()?;
+    let _guard = vibe_config::config_write_guard()?;
     let rows = import_rows()?;
     let (existing, unreadable) = state
         .db
@@ -398,6 +389,24 @@ pub(crate) fn import(
 mod tests {
     use super::*;
     use std::fs;
+
+    fn sync_file(path: &Path, id: &str, spec: Option<&Value>) -> Result<(), AppError> {
+        vibe_config::edit_config(path, |old| edit_server(old, id, spec, true), || Ok(()))
+    }
+
+    #[test]
+    fn vibe_unlink_preserves_servers_changed_to_native_only_since_import() {
+        for entry in [
+            "transport='http'\nurl='https://example.test'\nauth={type='oauth'}",
+            "transport='stdio'\ncommand='manual'\ndisabled=true",
+        ] {
+            let original = format!("[[mcp_servers]]\nname='native'\n{entry}\n");
+            assert_eq!(
+                edit_server(&original, "native", None, true).unwrap(),
+                original
+            );
+        }
+    }
     #[test]
     fn vibe_transport_roundtrip_preserves_other_config_and_native_policy() {
         for source in [

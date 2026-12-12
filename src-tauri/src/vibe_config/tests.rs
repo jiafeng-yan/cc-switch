@@ -680,6 +680,29 @@ fn a_broken_config_is_left_alone() {
 }
 
 #[test]
+fn vibe_commit_unwind_restores_written_files_without_repeating_the_callback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let write = Write {
+        path: path.clone(),
+        before: None,
+        after: b"active_model = 'test'".to_vec(),
+        private: true,
+    };
+    let mut calls = 0;
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        commit_writes(&[write], || -> Result<(), AppError> {
+            calls += 1;
+            assert!(path.exists());
+            panic!("commit interrupted");
+        })
+    }));
+    assert!(panic.is_err());
+    assert_eq!(calls, 1);
+    assert!(!path.exists());
+}
+
+#[test]
 #[serial]
 fn a_failing_commit_restores_both_files() {
     let home = Home::new();

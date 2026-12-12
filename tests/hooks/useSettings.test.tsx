@@ -458,6 +458,7 @@ describe("useSettings hook", () => {
         ["vibe", "liveState"],
         ["usage"],
         ["skills", "unmanaged"],
+        ["mcp", "discovery"],
         ["prompts", "location", "vibe"],
         ["providers", "qoder"],
         ["qoder"],

@@ -1238,12 +1238,15 @@ mod tests {
         let spec = AppType::Vibe.spec();
         assert!(spec.additive);
         assert!(!spec.local_proxy && !spec.route_mode && !spec.stack);
-        // 没有 MCP / Skill 列：不参与这两个功能的同步
-        assert!(!McpApps::default().is_enabled_for(&AppType::Vibe));
+        // 新增应用默认不投影用户已有的 MCP 和 Skills。
         let mut apps = McpApps::default();
+        assert!(!apps.is_enabled_for(&AppType::Vibe));
         apps.set_enabled_for(&AppType::Vibe, true);
-        assert!(apps.is_enabled_for(&AppType::Vibe));
         assert!(apps.enabled_apps().contains(&AppType::Vibe));
+        let mut skills = SkillApps::default();
+        assert!(!skills.is_enabled_for(&AppType::Vibe));
+        skills.set_enabled_for(&AppType::Vibe, true);
+        assert!(skills.enabled_apps().contains(&AppType::Vibe));
     }
 
     fn write_prompt_file(app: AppType, content: &str) {

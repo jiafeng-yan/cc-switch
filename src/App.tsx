@@ -1,8 +1,4 @@
 import {
-  copyVibeSettings,
-  vibeSettingsOf,
-} from "@/components/providers/forms/helpers/vibeFormUtils";
-import {
   lazy,
   Suspense,
   useCallback,
@@ -151,7 +147,10 @@ import {
   type AppIdWith,
   appHas,
 } from "@/config/appSpecs";
-import { VIBE_OFFICIAL_PROVIDER_ID } from "@/config/vibeProviderPresets";
+import {
+  copyVibeSettings,
+  vibeSettingsOf,
+} from "@/components/providers/forms/helpers/vibeFormUtils";
 
 // Keep the provider page and event listeners ready at startup. Editors, charts
 // and secondary pages are loaded when the user first opens them.
@@ -1243,14 +1242,7 @@ function App() {
     // the editor, so a "-copy" key would be an unusable model. Cards hide the
     // action; this guards any other caller.
     if (activeApp === "codebuddy") return;
-    // Vibe 的官方卡用 Vibe 自己的登录，复制没有意义（复制出来也还是那张官方卡）
-    if (
-      activeApp === "vibe" &&
-      (provider.category === "official" ||
-        provider.id === VIBE_OFFICIAL_PROVIDER_ID)
-    ) {
-      return;
-    }
+    if (activeApp === "vibe" && isOfficialAccount(activeApp, provider)) return;
     if (
       activeApp === "opencode" &&
       provider.category !== "omo" &&
